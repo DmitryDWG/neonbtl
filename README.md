@@ -17,7 +17,7 @@ Soyuz-Neon is based on the N1806VM2 processor, so it is partially compatible wit
 
 Emulator status: Work in progress.
 
-![](docs/neonbtl.png)
+![](docs/neonbtl-3f-fuzix.png)
 
 
 ### Neon Back to Life!
