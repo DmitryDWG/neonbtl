@@ -2,6 +2,8 @@
 
 Форк классического NeonBTL с доработками проекта «Неон NG»: **ВПО 3F, звук ВИ53, окно БК RDC, Argon и запись MP4**. Эмуляции платы NG здесь нет. [Возможности, сборка и запуск](docs/classic-fork-ru.md) · [Проверки](docs/VALIDATION.md).
 
+![](docs/neonbtl-3f-fuzix.png)
+
 [NeonBTL User Manual](docs/user-manual-en.md)
 
 Ниже — описание оригинального проекта Никиты Зимина; значки относятся к upstream.
@@ -16,9 +18,6 @@ This computer was manufactured in 1991-1992 at the "Kvant" plant in Zelenograd (
 Soyuz-Neon is based on the N1806VM2 processor, so it is partially compatible with machines such as DVK, UKNC, NEMIGA, and in general inherits the instruction set and architecture from the DEC PDP-11 line of machines.
 
 Emulator status: Work in progress.
-
-![](docs/neonbtl-3f-fuzix.png)
-
 
 ### Neon Back to Life!
 
