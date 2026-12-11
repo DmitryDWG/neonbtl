@@ -120,6 +120,18 @@
 #define ID_VIEW_PROCESS_LIST            32906
 #define ID_VIEW_INSTRHISTORY            32907
 #define ID_HELP_COMMAND_LINE_HELP       32921
+#define ID_CONF_BKWIN                32932
+#define ID_CONF_ROMFILE              32933
+#define ID_CONF_COM_TCP                 32934
+#define ID_CONF_COM_PORT                32935
+#define ID_EMULATOR_SOUND_MONO          32936
+#define ID_EMULATOR_SOUND_STEREO        32937
+#define ID_CONF_CARD_T16                32939
+#define ID_FILE_RECORDVIDEO             32940
+#define ID_FILE_RECORDQUICK             32941
+#define ID_FILE_RECORDSTOP              32942
+#define IDD_COMPORT                     160
+#define IDC_COMPORT                     1034
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -127,9 +139,9 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NO_MFC                     1
-#define _APS_NEXT_RESOURCE_VALUE        152
+#define _APS_NEXT_RESOURCE_VALUE        153
 #define _APS_NEXT_COMMAND_VALUE         32999
-#define _APS_NEXT_CONTROL_VALUE         1034
+#define _APS_NEXT_CONTROL_VALUE         1035
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif

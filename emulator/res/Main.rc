@@ -60,7 +60,8 @@ END
 #if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_NEU)
 #ifdef _WIN32
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
-#pragma code_page(1252)
+// NEONBTL-NG: was code_page(1252); UTF-8 for the Cyrillic menu item ID_CONF_BKWIN (the rest of the section is ASCII)
+#pragma code_page(65001)
 #endif //_WIN32
 
 /////////////////////////////////////////////////////////////////////////////
@@ -91,6 +92,10 @@ BEGIN
         MENUITEM "Screenshot to Clipboard",     ID_FILE_SCREENSHOTTOCLIPBOARD
         MENUITEM "Save Screenshot as...",       ID_FILE_SAVESCREENSHOTAS
         MENUITEM SEPARATOR
+        MENUITEM "Записать видео (MP4)...",     ID_FILE_RECORDVIDEO
+        MENUITEM "Записать видео сразу\tF9",    ID_FILE_RECORDQUICK
+        MENUITEM "Остановить запись\tF9",       ID_FILE_RECORDSTOP
+        MENUITEM SEPARATOR
         MENUITEM "Settings General",            ID_FILE_SETTINGS
         MENUITEM "Settings Fonts and Colors",   ID_FILE_SETTINGS_COLORS
         MENUITEM SEPARATOR
@@ -116,6 +121,8 @@ BEGIN
         MENUITEM "Autostart",                   ID_EMULATOR_AUTOSTART
         MENUITEM SEPARATOR
         MENUITEM "Sound",                       ID_EMULATOR_SOUND
+        MENUITEM "Звук: моно — динамик оригинала (КТ972А)", ID_EMULATOR_SOUND_MONO
+        MENUITEM "Звук: стерео — доработка RDC", ID_EMULATOR_SOUND_STEREO
         MENUITEM "Covox",                       ID_EMULATOR_COVOX
         MENUITEM SEPARATOR
         MENUITEM "Speed 10%",                   ID_EMULATOR_SPEED10
@@ -139,6 +146,14 @@ BEGIN
         MENUITEM "RAM 512+2048 KB",             ID_CONF_RAM512N2048
         MENUITEM "RAM 2048+512 KB",             ID_CONF_RAM2048N512
         MENUITEM "RAM 4096 KB",                 ID_CONF_RAM4096
+        MENUITEM SEPARATOR
+        MENUITEM "Окно БК RDC (177700–177777)", ID_CONF_BKWIN
+        MENUITEM "ROM file...",             ID_CONF_ROMFILE
+        MENUITEM SEPARATOR
+        MENUITEM "COM: консоль TCP 127.0.0.1",  ID_CONF_COM_TCP
+        MENUITEM "COM: порт TCP...",            ID_CONF_COM_PORT
+        MENUITEM SEPARATOR
+        MENUITEM "Слот: карта ARGON (YM2149F + сеть)", ID_CONF_CARD_T16
         MENUITEM SEPARATOR
         MENUITEM "MSX Mouse",                   ID_EMULATOR_MOUSE
     END
@@ -172,6 +187,7 @@ IDC_APPLICATION ACCELERATORS
 BEGIN
     VK_F10,         ID_DEBUG_STEPINTO,      VIRTKEY, NOINVERT
     VK_F10,         ID_DEBUG_STEPOVER,      VIRTKEY, SHIFT, NOINVERT
+    VK_F9,          ID_FILE_RECORDQUICK,    VIRTKEY, NOINVERT
 END
 
 
@@ -190,7 +206,7 @@ BEGIN
     DEFPUSHBUTTON   "OK",IDOK,211,10,57,15,WS_GROUP
     LTEXT           "Author:\r\nNikita Zimin (nzeemin@gmail.com)",IDC_STATIC,10,36,188,36
     LTEXT           "Special thanks to:\r\nAlexander Xolodov, Alexey Kisly, Andrey Titov AKA Titus",IDC_STATIC,10,54,188,22
-    LTEXT           "Source code:\r\nhttps://github.com/nzeemin/neonbtl",IDC_STATIC,10,80,193,28
+    LTEXT           "Source code:\r\nhttps://github.com/DmitryDWG/neonbtl",IDC_STATIC,10,80,193,28
     LTEXT           "Build date:",IDC_STATIC,10,120,53,8
     LTEXT           "????",IDC_BUILDDATE,71,120,139,8
 END
@@ -216,6 +232,18 @@ BEGIN
     EDITTEXT        IDC_EDIT1,7,17,50,14,ES_AUTOHSCROLL
     LTEXT           "Hex:",IDC_STATIC,67,7,50,8
     EDITTEXT        IDC_EDIT2,67,17,50,14,ES_AUTOHSCROLL
+END
+
+IDD_COMPORT DIALOGEX 0, 0, 209, 48
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_TOOLWINDOW
+CAPTION "COM: TCP 127.0.0.1"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    DEFPUSHBUTTON   "OK",IDOK,145,7,57,14
+    PUSHBUTTON      "Cancel",IDCANCEL,146,24,57,14
+    LTEXT           "Порт (1–65535):",IDC_STATIC,7,7,120,8
+    EDITTEXT        IDC_COMPORT,7,17,50,14,ES_AUTOHSCROLL | ES_NUMBER
 END
 
 IDD_CREATEDISK DIALOGEX 60, 40, 178, 98

@@ -22,8 +22,12 @@ void ShowCommandLineHelpBox();
 //   strTitle - dialog caption
 //   strPrompt - label text
 BOOL InputBoxOctal(HWND hwndOwner, LPCTSTR strTitle, WORD* pValue);
+// NEONBTL-NG: TCP port of the serial console (decimal 1..65535)
+BOOL InputBoxComPort(HWND hwndOwner, WORD* pPort);
 
 BOOL ShowSaveDialog(HWND hwndOwner, LPCTSTR strTitle, LPCTSTR strFilter, LPCTSTR strDefExt, TCHAR* bufFileName);
+// NEONBTL-NG: bufFileName (MAX_PATH) holds the proposed file name on input; strInitialDir may be NULL
+BOOL ShowSaveDialogEx(HWND hwndOwner, LPCTSTR strTitle, LPCTSTR strFilter, LPCTSTR strDefExt, LPCTSTR strInitialDir, TCHAR* bufFileName);
 BOOL ShowOpenDialog(HWND hwndOwner, LPCTSTR strTitle, LPCTSTR strFilter, TCHAR* bufFileName);
 
 void ShowSettingsDialog();

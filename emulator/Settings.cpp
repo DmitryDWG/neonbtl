@@ -262,6 +262,17 @@ void Settings_SetHardFilePath(LPCTSTR sFilePath)
     Settings_SaveStringValue(_T("HardIde"), sFilePath);
 }
 
+// NEONBTL-NG
+void Settings_GetRomFilePath(LPTSTR buffer)
+{
+    *buffer = 0;
+    Settings_LoadStringValue(_T("RomFile"), buffer, MAX_PATH);
+}
+void Settings_SetRomFilePath(LPCTSTR sFilePath)
+{
+    Settings_SaveStringValue(_T("RomFile"), sFilePath);
+}
+
 void Settings_GetCartridgeFilePath(int slot, LPTSTR buffer)
 {
     TCHAR bufValueName[11];
@@ -312,6 +323,18 @@ SETTINGS_GETSET_DWORD(RealSpeed, _T("RealSpeed"), WORD, 1);
 SETTINGS_GETSET_DWORD(Sound, _T("Sound"), BOOL, FALSE);
 SETTINGS_GETSET_DWORD(SoundVolume, _T("SoundVolume"), WORD, 0x3fff);
 SETTINGS_GETSET_DWORD(SoundCovox, _T("SoundCovox"), BOOL, FALSE);
+// NEONBTL-NG
+SETTINGS_GETSET_DWORD(SoundMode, _T("SoundMode"), WORD, 0);          // NeonSoundMode: 0 mono speaker, 1 stereo RDC/XP4, 2 mono NG
+SETTINGS_GETSET_DWORD(SerialTcp, _T("SerialTcp"), BOOL, FALSE);      // TCP console of the serial port on 127.0.0.1
+SETTINGS_GETSET_DWORD(SerialTcpPort, _T("SerialTcpPort"), WORD, 2311);
+SETTINGS_GETSET_DWORD(CardT16, _T("CardT16"), BOOL, FALSE);              // ARGON slot card: YM2149F + virtual modem (t16-card-regs.md)
+SETTINGS_GETSET_DWORD(CardT16Clock, _T("CardT16Clock"), DWORD, 1750000); // YM clock, Hz
+SETTINGS_GETSET_DWORD(CardT16Stereo, _T("CardT16Stereo"), WORD, 2);      // 0 mono, 1 ABC, 2 ACB
+SETTINGS_GETSET_DWORD(CardT16NetAny, _T("CardT16NetAny"), BOOL, FALSE);  // ATDT to any address (default: 127.0.0.1 only)
+SETTINGS_GETSET_DWORD(RecordVideoKbps, _T("RecordVideoKbps"), DWORD, 5000);   // video recording: H.264 bitrate, kbit/s
+SETTINGS_GETSET_DWORD(RecordAudioKbps, _T("RecordAudioKbps"), DWORD, 192);    // AAC bitrate: 96, 128, 160, 192 kbit/s
+SETTINGS_GETSET_DWORD(RecordHardware, _T("RecordHardware"), BOOL, TRUE);      // hardware H.264 encoder if available
+SETTINGS_GETSET_DWORD(RecordScreenMode, _T("RecordScreenMode"), DWORD, 255);  // 0..6 = View mode; 255 = the current one
 
 SETTINGS_GETSET_DWORD(Keyboard, _T("Keyboard"), BOOL, TRUE);
 

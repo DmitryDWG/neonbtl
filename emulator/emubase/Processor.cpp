@@ -164,11 +164,26 @@ uint16_t EMT_TIMING = 0x003E;
 uint16_t RTI_TIMING = 0x0026;
 uint16_t RTS_TIMING = 0x001F;
 uint16_t NOP_TIMING = 0x0007;
-uint16_t SOB_TIMING = 0x001B;
+// NEONBTL-NG (ADR-0187): taken SOB calibrated on the live Neon (RDC board, VM2 CLCI 8 MHz, original 1 MB RAM, 2026-11-07):
+// loop `SOB R0,.` = 3.00 us/iteration on the board vs 3.70 us with the NeonBTL value 0x1B (28 ticks + 5.6 % BIOS overhead).
+// 0x16 (23 ticks) -> 3.04 us; `MOV @R2,@R3` + `SOB` -> 7.26 us (board 7.08). NeonBTL value: CProcessor::SetTimingNeonBtl(true).
+static const uint16_t SOB_TIMING_NEONBTL = 0x001B;
+static const uint16_t SOB_TIMING_BOARD = 0x0016;
+uint16_t SOB_TIMING = SOB_TIMING_BOARD;
 uint16_t SOB_LAST_TIMING = 0x000E;  // last iteration of SOB
 uint16_t BR_TIMING = 0x001C;
 uint16_t MARK_TIMING = 0x0030;
 uint16_t RESET_TIMING = 1000;
+
+void CProcessor::SetTimingNeonBtl(bool neonbtl)  // NEONBTL-NG (ADR-0187)
+{
+    SOB_TIMING = neonbtl ? SOB_TIMING_NEONBTL : SOB_TIMING_BOARD;
+}
+
+bool CProcessor::IsTimingNeonBtl()
+{
+    return SOB_TIMING == SOB_TIMING_NEONBTL;
+}
 
 static uint16_t GetInstructionTiming12x12(const uint16_t timings[12][12], uint16_t instruction)
 {

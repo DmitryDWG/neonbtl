@@ -108,6 +108,46 @@ INT_PTR CALLBACK CommandLineHelpBoxProc(HWND hDlg, UINT message, WPARAM wParam, 
 //////////////////////////////////////////////////////////////////////
 
 
+// NEONBTL-NG: TCP port of the serial console
+static WORD* m_pComPort = NULL;
+static INT_PTR CALLBACK ComPortProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lParam*/)
+{
+    switch (message)
+    {
+    case WM_INITDIALOG:
+        SetDlgItemInt(hDlg, IDC_COMPORT, *m_pComPort, FALSE);
+        SendDlgItemMessage(hDlg, IDC_COMPORT, EM_SETSEL, 0, -1);
+        SetFocus(GetDlgItem(hDlg, IDC_COMPORT));
+        return (INT_PTR)FALSE;
+    case WM_COMMAND:
+        if (LOWORD(wParam) == IDOK)
+        {
+            BOOL ok = FALSE;
+            UINT v = GetDlgItemInt(hDlg, IDC_COMPORT, &ok, FALSE);
+            if (!ok || v < 1 || v > 65535)
+            {
+                MessageBeep(MB_ICONASTERISK);
+                return (INT_PTR)TRUE;
+            }
+            *m_pComPort = (WORD)v;
+            EndDialog(hDlg, IDOK);
+            return (INT_PTR)TRUE;
+        }
+        if (LOWORD(wParam) == IDCANCEL)
+        {
+            EndDialog(hDlg, IDCANCEL);
+            return (INT_PTR)TRUE;
+        }
+        break;
+    }
+    return (INT_PTR)FALSE;
+}
+BOOL InputBoxComPort(HWND hwndOwner, WORD* pPort)
+{
+    m_pComPort = pPort;
+    return DialogBox(g_hInst, MAKEINTRESOURCE(IDD_COMPORT), hwndOwner, ComPortProc) == IDOK;
+}
+
 BOOL InputBoxOctal(HWND hwndOwner, LPCTSTR strTitle, WORD* pValue)
 {
     m_strInputBoxTitle = strTitle;
@@ -229,6 +269,24 @@ BOOL ShowSaveDialog(HWND hwndOwner, LPCTSTR strTitle, LPCTSTR strFilter, LPCTSTR
 
     BOOL okResult = GetSaveFileName(&ofn);
     return okResult;
+}
+
+BOOL ShowSaveDialogEx(HWND hwndOwner, LPCTSTR strTitle, LPCTSTR strFilter, LPCTSTR strDefExt, LPCTSTR strInitialDir, TCHAR* bufFileName)
+{
+    OPENFILENAME ofn;
+    ZeroMemory(&ofn, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hwndOwner;
+    ofn.hInstance = g_hInst;
+    ofn.lpstrTitle = strTitle;
+    ofn.lpstrFilter = strFilter;
+    ofn.lpstrDefExt = strDefExt;
+    ofn.lpstrInitialDir = strInitialDir;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+    ofn.lpstrFile = bufFileName;
+    ofn.nMaxFile = MAX_PATH;
+
+    return GetSaveFileName(&ofn);
 }
 
 BOOL ShowOpenDialog(HWND hwndOwner, LPCTSTR strTitle, LPCTSTR strFilter, TCHAR* bufFileName)

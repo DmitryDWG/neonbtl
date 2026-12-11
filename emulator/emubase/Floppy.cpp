@@ -31,6 +31,7 @@ CFloppyDrive::CFloppyDrive()
     data = nullptr;
     datasize = dirtystart = dirtyend = 0;
     dirtycount = 0;
+    filesize = 0;
 }
 
 void CFloppyDrive::Reset()
@@ -122,11 +123,15 @@ bool CFloppyController::AttachImage(int drive, LPCTSTR sFileName)
     if (m_drivedata[drive].fpFile == nullptr)
         return false;
 
-    size_t imageSize = FLOPPY_MAX_TRACKS * 2 * 10 * 512;
-    m_drivedata[drive].data = (uint8_t*)::calloc(imageSize, 1);
-
     ::fseek(m_drivedata[drive].fpFile, 0, SEEK_END);
     size_t fileSize = (size_t)::ftell(m_drivedata[drive].fpFile);
+
+    // NEONBTL-NG: images of 500K media (80 x 2 x 20 x 512) are kept whole for the NG controller
+    size_t imageSize = FLOPPY_MAX_TRACKS * 2 * 10 * 512;
+    if (fileSize > imageSize && fileSize <= (size_t)FLOPPY_MAX_TRACKS * 2 * 20 * 512)
+        imageSize = FLOPPY_MAX_TRACKS * 2 * 20 * 512;
+    m_drivedata[drive].data = (uint8_t*)::calloc(imageSize, 1);
+    m_drivedata[drive].filesize = (uint32_t)fileSize;
     size_t bytesToRead = (fileSize > imageSize) ? imageSize : fileSize;
 
     ::fseek(m_drivedata[drive].fpFile, 0, SEEK_SET);

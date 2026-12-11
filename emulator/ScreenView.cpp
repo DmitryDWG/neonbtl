@@ -17,6 +17,7 @@ NEONBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "Main.h"
 #include "Views.h"
 #include "Emulator.h"
+#include "KeyboardRus.h"
 #include "util/BitmapFile.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -35,6 +36,9 @@ int m_xScreenOffset = 0;
 int m_yScreenOffset = 0;
 BYTE m_ScreenKeyState[256];
 uint8_t m_KeyboardMatrix[8];
+static bool m_bKbdRus = false;  // NEONBTL-NG: режим РУС ВПО, отслеживается по матрице (KeyboardRus.h)
+
+void ScreenView_ResetKeyboardRus() { m_bKbdRus = false; }  // сброс машины: ВПО начинает в ЛАТ
 POINT m_LastMousePos;
 
 BOOL bEnter = FALSE;
@@ -290,12 +294,13 @@ void ScreenView_PrepareScreen()
 // АР2 = Esc; Таб = Tab; ЗБ = Backspace; К1..К5 = F1..F5
 // СБРОС = F11; СТОП = F12; ПОМ УСТ ИСП = F6..F8
 // НР = LShift; УПР = LCtrl; АЛФ = RShift; ГРАФ = RCtrl
+// ФИКС = CapsLock (Neon NG: в NeonBTL ФИКС был только на экранной клавиатуре; нужен для УПР+ФИКС+ПОМ — окно BKEMUL)
 // +; = `~
 const uint16_t arrPcscan2VscanRus[256] =    // Device keys from PC keys, RUS
 {
     /*         0      1      2      3      4      5      6      7      8      9      a      b      c      d      e      f  */
     /*0*/    NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, 0x503, 0x180, NOKEY, NOKEY, NOKEY, 0x608, 0x780, NOKEY,
-    /*1*/    NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY,
+    /*1*/    NOKEY, NOKEY, NOKEY, NOKEY, 0x401, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY,
     /*2*/    NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, 0x420, 0x610, 0x508, 0x510, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY,
     /*3*/    0x720, 0x102, 0x104, 0x103, 0x008, 0x110, 0x105, 0x020, 0x006, 0x706, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY,
     /*4*/    NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY,
@@ -316,7 +321,7 @@ const uint16_t arrPcscan2VscanLat[256] =    // Device keys from PC keys, LAT
 {
     /*         0      1      2      3      4      5      6      7      8      9      a      b      c      d      e      f  */
     /*0*/    NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, 0x503, 0x180, NOKEY, NOKEY, NOKEY, 0x608, 0x780, NOKEY,
-    /*1*/    NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, 0x080, NOKEY, NOKEY, NOKEY, NOKEY,
+    /*1*/    NOKEY, NOKEY, NOKEY, NOKEY, 0x401, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, 0x080, NOKEY, NOKEY, NOKEY, NOKEY,
     /*2*/    0x408, NOKEY, NOKEY, NOKEY, NOKEY, 0x420, 0x610, 0x508, 0x510, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY,
     /*3*/    0x720, 0x102, 0x104, 0x103, 0x008, 0x110, 0x105, 0x020, 0x006, 0x706, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY, NOKEY,
     /*4*/    NOKEY, 0x303, 0x320, 0x202, 0x206, 0x108, 0x201, 0x205, 0x620, 0x308, 0x101, 0x203, 0x220, 0x403, 0x210, 0x305,
@@ -369,7 +374,7 @@ void ScreenView_ScanKeyboard()
         bEntPressed = FALSE;
     }
 
-    //TODO: Выбираем таблицу маппинга в зависимости от флага РУС/ЛАТ
+    // NEONBTL-NG: в РУС клавиши ПК -- по месту раскладки ЙЦУКЕН (KeyboardRus.h), в ЛАТ -- по латинской букве
     const uint16_t* pTable = arrPcscan2VscanLat;
 
     uint8_t matrix[8] = {};
@@ -377,7 +382,7 @@ void ScreenView_ScanKeyboard()
     // Check every key for state change
     for (int scan = 0; scan < 256; scan++)
     {
-        WORD vscan = pTable[scan];
+        WORD vscan = m_bKbdRus ? NeonRusVscan(scan, pTable) : pTable[scan];
         BYTE newstate = keys[scan];
         BYTE oldstate = m_ScreenKeyState[scan];
         if ((newstate & 128) != (oldstate & 128))  // Key state changed - key pressed or released
@@ -402,6 +407,8 @@ void ScreenView_ScanKeyboard()
     // Save keyboard state
     ::memcpy(m_ScreenKeyState, keys, 256);
 
+    if (NeonRusToggle(m_KeyboardMatrix, matrix))  // АЛФ при нажатом НР -- ВПО переключает РУС/ЛАТ (P16KBE.MAC, K26$)
+        m_bKbdRus = !m_bKbdRus;
     ::memcpy(m_KeyboardMatrix, matrix, sizeof(matrix));
 
     Emulator_UpdateKeyboardMatrix(m_KeyboardMatrix);

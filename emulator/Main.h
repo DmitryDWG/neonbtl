@@ -53,6 +53,7 @@ void MainWindow_SetToolbarImage(int commandId, int imageIndex);
 void MainWindow_SetStatusbarText(int part, LPCTSTR message);
 void MainWindow_SetStatusbarBitmap(int part, UINT resourceId);
 void MainWindow_SetStatusbarIcon(int part, HICON hIcon);
+void MainWindow_CheckBkWinRam(bool alert);  // NEONBTL-NG: warning "BKWIN with RAM 2 MB"
 
 enum ToolbarButtons
 {
@@ -87,6 +88,8 @@ enum ToolbarButtonImages
     ToolbarImageMemoryHalt = 20,
     ToolbarImageMemoryUser = 21,
     ToolbarImageHexMode = 22,
+    ToolbarImageRecord = 23,      // NEONBTL-NG: video recording button
+    ToolbarImageRecordStop = 24,
 };
 
 enum StatusbarParts
@@ -96,6 +99,8 @@ enum StatusbarParts
     StatusbarPartFloppyEngine = 2,
     StatusbarPartFPS = 3,
     StatusbarPartUptime = 4,
+    StatusbarPartRecord = 5,
+    StatusbarPartSerial = 6,
 };
 
 enum ColorIndices
@@ -141,6 +146,8 @@ void Settings_SetFloppyFilePath(int slot, LPCTSTR sFilePath);
 void Settings_GetFloppyFilePath(int slot, LPTSTR buffer);
 void Settings_SetHardFilePath(LPCTSTR sFilePath);
 void Settings_GetHardFilePath(LPTSTR buffer);
+void Settings_SetRomFilePath(LPCTSTR sFilePath);  // NEONBTL-NG: ROM image of the NG machine
+void Settings_GetRomFilePath(LPTSTR buffer);
 void Settings_SetScreenViewMode(int mode);
 int  Settings_GetScreenViewMode();
 void Settings_SetScreenHeightMode(int mode);
@@ -171,6 +178,31 @@ void Settings_SetSoundVolume(WORD value);
 WORD Settings_GetSoundVolume();
 void Settings_SetSoundCovox(BOOL flag);
 BOOL Settings_GetSoundCovox();
+// NEONBTL-NG: sound output mode (NeonSoundMode), TCP console of the serial port
+void Settings_SetSoundMode(WORD mode);
+WORD Settings_GetSoundMode();
+void Settings_SetSerialTcp(BOOL flag);
+BOOL Settings_GetSerialTcp();
+void Settings_SetSerialTcpPort(WORD port);
+WORD Settings_GetSerialTcpPort();
+// NEONBTL-NG: ARGON slot card (YM2149F + virtual modem)
+void Settings_SetCardT16(BOOL flag);
+BOOL Settings_GetCardT16();
+void Settings_SetCardT16Clock(DWORD hz);
+DWORD Settings_GetCardT16Clock();
+void Settings_SetCardT16Stereo(WORD mode);
+WORD Settings_GetCardT16Stereo();
+void Settings_SetCardT16NetAny(BOOL flag);
+BOOL Settings_GetCardT16NetAny();
+// NEONBTL-NG: video recording (MP4): H.264 kbit/s, AAC kbit/s, hardware encoder allowed, screen mode (0..6, 255 = as the window)
+void Settings_SetRecordVideoKbps(DWORD kbps);
+DWORD Settings_GetRecordVideoKbps();
+void Settings_SetRecordAudioKbps(DWORD kbps);
+DWORD Settings_GetRecordAudioKbps();
+void Settings_SetRecordHardware(BOOL flag);
+BOOL Settings_GetRecordHardware();
+void Settings_SetRecordScreenMode(DWORD mode);
+DWORD Settings_GetRecordScreenMode();
 void Settings_SetToolbar(BOOL flag);
 BOOL Settings_GetToolbar();
 void Settings_SetKeyboard(BOOL flag);

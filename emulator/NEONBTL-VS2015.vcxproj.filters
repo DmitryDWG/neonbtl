@@ -48,6 +48,30 @@
     <ClCompile Include="emubase\pit8253.cpp">
       <Filter>emubase</Filter>
     </ClCompile>
+    <ClCompile Include="emubase\Usart8251.cpp">
+      <Filter>emubase</Filter>
+    </ClCompile>
+    <ClCompile Include="emubase\SoundBoard.cpp">
+      <Filter>emubase</Filter>
+    </ClCompile>
+    <ClCompile Include="SerialTcp.cpp" />
+    <ClCompile Include="emubase\Ym2149.cpp">
+      <Filter>emubase</Filter>
+    </ClCompile>
+    <ClCompile Include="emubase\CardT16.cpp">
+      <Filter>emubase</Filter>
+    </ClCompile>
+    <ClCompile Include="emubase\CardT16Chan.cpp">
+      <Filter>emubase</Filter>
+    </ClCompile>
+    <ClCompile Include="emubase\CardT16Xmp.c">
+      <Filter>emubase</Filter>
+    </ClCompile>
+    <ClCompile Include="emubase\CardT16Tsf.c">
+      <Filter>emubase</Filter>
+    </ClCompile>
+    <ClCompile Include="CardT16Net.cpp" />
+    <ClCompile Include="VideoRecorder.cpp" />
     <ClCompile Include="SoundGen.cpp" />
     <ClCompile Include="emubase\Hard.cpp" />
     <ClCompile Include="util\lz4.cpp" />
@@ -57,6 +81,21 @@
     <ClInclude Include="emubase\Board.h">
       <Filter>emubase</Filter>
     </ClInclude>
+    <ClInclude Include="emubase\Usart8251.h">
+      <Filter>emubase</Filter>
+    </ClInclude>
+    <ClInclude Include="emubase\SoundBoard.h">
+      <Filter>emubase</Filter>
+    </ClInclude>
+    <ClInclude Include="SerialTcp.h" />
+    <ClInclude Include="emubase\Ym2149.h">
+      <Filter>emubase</Filter>
+    </ClInclude>
+    <ClInclude Include="emubase\CardT16.h">
+      <Filter>emubase</Filter>
+    </ClInclude>
+    <ClInclude Include="CardT16Net.h" />
+    <ClInclude Include="VideoRecorder.h" />
     <ClInclude Include="emubase\Defines.h">
       <Filter>emubase</Filter>
     </ClInclude>

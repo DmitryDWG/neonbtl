@@ -19,7 +19,7 @@ NEONBTL. If not, see <http://www.gnu.org/licenses/>. */
 //////////////////////////////////////////////////////////////////////
 
 
-#define SOUNDSAMPLERATE  22050
+#define SOUNDSAMPLERATE  48000  // NEONBTL-NG: was 22050; = CSoundBoard::OUTRATE (SoundBoard.cpp)
 
 
 //////////////////////////////////////////////////////////////////////
@@ -132,6 +132,7 @@ struct CFloppyDrive
     uint32_t dirtystart, dirtyend;  // Range of unsaved data; dirtyend == 0 means everything saved
     uint16_t dirtycount;
     bool     okReadOnly;    // Write protection flag
+    uint32_t filesize;      // NEONBTL-NG: size of the image file, bytes (density/geometry for the NG controller)
 
 public:
     CFloppyDrive();
@@ -189,6 +190,8 @@ public:
     void Periodic();            // Rotate disk; call it each 64 us - 15625 times per second
     bool CheckInterrupt() const { return m_int; }
     void SetTrace(bool okTrace) { m_okTrace = okTrace; }  // Set trace mode on/off
+    CFloppyDrive* GetDriveData(int drive) { return (drive >= 0 && drive < 4) ? m_drivedata + drive : nullptr; }  // NEONBTL-NG: shared images
+    bool IsTrace() const { return m_okTrace; }
 
 private:
     uint8_t CheckCommand();

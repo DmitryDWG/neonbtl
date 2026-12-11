@@ -55,6 +55,16 @@ void Emulator_RemoveAllWatches();
 void Emulator_SetSound(bool soundOnOff);
 void Emulator_SetCovox(bool covoxOnOff);
 void Emulator_SetSerial(bool onOff);
+// NEONBTL-NG: TCP console of the serial port (127.0.0.1:port), sound output mode
+bool Emulator_SetSerialTcp(bool onOff, int port);
+void Emulator_GetSerialTcpStatus(LPTSTR buffer, int size);
+void Emulator_SetSoundMode(int mode);
+void Emulator_SetCardT16(bool onOff);  // NEONBTL-NG: ARGON slot card, parameters from the settings
+void Emulator_GetCardT16Status(LPTSTR buffer, int size);
+// NEONBTL-NG: video + sound recording to MP4 (H.264 + AAC, Media Foundation; VideoRecorder.cpp), emulated time, 50 fps
+bool Emulator_StartRecording(LPCTSTR sFilePath, LPTSTR errbuf, int errsize);
+bool Emulator_StopRecording(LPTSTR msgbuf, int msgsize);  // false = the file could not be completed (text in msgbuf)
+bool Emulator_IsRecording();
 
 void Emulator_Start();
 void Emulator_Stop();

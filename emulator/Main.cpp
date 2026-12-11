@@ -20,6 +20,7 @@ NEONBTL. If not, see <http://www.gnu.org/licenses/>. */
 
 #include "Main.h"
 #include "Emulator.h"
+#include "emubase/Emubase.h"  // NEONBTL-NG: CProcessor::SetTimingNeonBtl (ADR-0187)
 #include "Views.h"
 #include "util/BitmapFile.h"
 
@@ -52,7 +53,16 @@ LPCTSTR g_CommandLineHelp =
     _T("/sound /soundon\r\n\tTurn sound on\r\n")
     _T("/nosound /soundoff\r\n\tTurn sound off\r\n")
     _T("/diskN:filePath\r\n\tAttach disk image, N=0..1\r\n")
-    _T("/hard:filePath\r\n\tAttach hard disk image\r\n");
+    _T("/hard:filePath\r\n\tAttach hard disk image\r\n")
+    // NEONBTL-NG
+    _T("/bkwin /nobkwin\r\n\tRDC: окно BKWIN (окно регистров БК 177700-177777): USER 177700-177777 = эмулируемые регистры + ОЗУ 2 МБ\r\n")
+    _T("/rom:filePath\r\n\tROM image, 16384 bytes (default: built-in VPO 3F)\r\n")
+    _T("/ram:N\r\n\tRAM size in KB: 512, 1024, 2048, 4096\r\n")
+    _T("/com:tcp:PORT /com:tcp /com:off\r\n\tSerial port (KR580VV51A) as a TCP console on 127.0.0.1:PORT (default 2311); PuTTY: Raw, 127.0.0.1, PORT\r\n")
+    _T("/sound:mono /sound:stereo\r\n\tSound output: original speaker (KT972A) / RDC stereo mod\r\n")
+    _T("/t16 /card:ym-net /t16:off /card:none\r\n\tARGON slot card: YM2149F + virtual modem, registers 161500-161577, INT7\r\n")
+    _T("/t16clock:HZ /t16stereo:mono|abc|acb /t16net:any|local\r\n\tARGON: YM clock (default 1750000), stereo (default acb), ATDT to any address or 127.0.0.1 only (default)\r\n")
+    _T("/cputiming:board /cputiming:neonbtl\r\n\tCPU instruction timings: calibrated on the live Neon (default, ADR-0187) / as NeonBTL\r\n");
 
 
 //////////////////////////////////////////////////////////////////////
@@ -230,9 +240,15 @@ BOOL InitInstance(HINSTANCE /*hInstance*/, int /*nCmdShow*/)
     Emulator_SetTimer64or50(Settings_GetTimer64or50() != 0);
     Emulator_SetSound(Settings_GetSound() != 0);
     Emulator_SetCovox(Settings_GetSoundCovox() != 0);
+    Emulator_SetSoundMode(Settings_GetSoundMode());  // NEONBTL-NG
+    Emulator_SetCardT16(Settings_GetCardT16() != 0);  // NEONBTL-NG ARGON
+    if (Settings_GetSerialTcp())  // NEONBTL-NG: TCP console of the serial port
+        Emulator_SetSerialTcp(true, Settings_GetSerialTcpPort());
 
     if (!CreateMainWindow())
         return FALSE;
+
+    MainWindow_CheckBkWinRam(true);  // NEONBTL-NG: BKWIN with RAM 2 MB (key /bkwin, NEONBTL.ini)
 
     return TRUE;
 }
@@ -317,6 +333,62 @@ void ParseCommandLine()
             LPCTSTR filePath = arg + 6;
             Settings_SetHardFilePath(filePath);
         }
+        else if (_tcscmp(arg, _T("/bkwin")) == 0)
+            Settings_SetConfiguration(Settings_GetConfiguration() | NEON_COPT_BKWIN);
+        else if (_tcscmp(arg, _T("/nobkwin")) == 0)
+            Settings_SetConfiguration(Settings_GetConfiguration() & ~NEON_COPT_BKWIN);
+        else if (_tcslen(arg) > 5 && _tcsncmp(arg, _T("/rom:"), 5) == 0)  // "/rom:filePath"
+            Settings_SetRomFilePath(arg + 5);
+        else if (_tcslen(arg) > 5 && _tcsncmp(arg, _T("/ram:"), 5) == 0)  // "/ram:KB"
+        {
+            int kb = _ttoi(arg + 5);
+            if (kb == 512 || kb == 1024 || kb == 2048 || kb == 4096)  // 16384: NG only (ADR-0207), normalized below
+            {
+                Settings_SetConfiguration(NeonConfSetRam(Settings_GetConfiguration(), kb));
+            }
+        }
+        // NEONBTL-NG: serial port TCP console, sound output mode
+        else if (_tcscmp(arg, _T("/com:off")) == 0)
+            Settings_SetSerialTcp(FALSE);
+        else if (_tcscmp(arg, _T("/com:tcp")) == 0)
+            Settings_SetSerialTcp(TRUE);
+        else if (_tcslen(arg) > 9 && _tcsncmp(arg, _T("/com:tcp:"), 9) == 0)  // "/com:tcp:PORT"
+        {
+            int port = _ttoi(arg + 9);
+            if (port > 0 && port <= 65535)
+            {
+                Settings_SetSerialTcpPort((WORD)port);
+                Settings_SetSerialTcp(TRUE);
+            }
+        }
+        else if (_tcscmp(arg, _T("/sound:mono")) == 0)
+            Settings_SetSoundMode(NEON_SOUND_MONO_SPEAKER);
+        else if (_tcscmp(arg, _T("/sound:stereo")) == 0)
+            Settings_SetSoundMode(NEON_SOUND_STEREO_RDC);
+        else if (_tcscmp(arg, _T("/t16")) == 0 || _tcscmp(arg, _T("/card:ym-net")) == 0)  // NEONBTL-NG ARGON
+            Settings_SetCardT16(TRUE);
+        else if (_tcscmp(arg, _T("/t16:off")) == 0 || _tcscmp(arg, _T("/not16")) == 0 || _tcscmp(arg, _T("/card:none")) == 0)
+            Settings_SetCardT16(FALSE);
+        else if (_tcslen(arg) > 10 && _tcsncmp(arg, _T("/t16clock:"), 10) == 0)
+        {
+            long hz = _tcstol(arg + 10, nullptr, 10);
+            if (hz >= 100000 && hz <= 4000000)
+                Settings_SetCardT16Clock((DWORD)hz);
+        }
+        else if (_tcscmp(arg, _T("/t16stereo:mono")) == 0)
+            Settings_SetCardT16Stereo(0);
+        else if (_tcscmp(arg, _T("/t16stereo:abc")) == 0)
+            Settings_SetCardT16Stereo(1);
+        else if (_tcscmp(arg, _T("/t16stereo:acb")) == 0)
+            Settings_SetCardT16Stereo(2);
+        else if (_tcscmp(arg, _T("/t16net:any")) == 0)
+            Settings_SetCardT16NetAny(TRUE);
+        else if (_tcscmp(arg, _T("/t16net:local")) == 0)
+            Settings_SetCardT16NetAny(FALSE);
+        else if (_tcscmp(arg, _T("/cputiming:neonbtl")) == 0)  // NEONBTL-NG (ADR-0187): instruction timings as NeonBTL
+            CProcessor::SetTimingNeonBtl(true);
+        else if (_tcscmp(arg, _T("/cputiming:board")) == 0)  // calibrated on the live board (the default)
+            CProcessor::SetTimingNeonBtl(false);
         //TODO: "/state:filepath" or "filepath.neonst"
     }
 

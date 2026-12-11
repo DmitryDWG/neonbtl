@@ -157,13 +157,7 @@ void CALLBACK SoundGen_FeedDAC(unsigned short L, unsigned short R)
     if (!m_SoundGenInitialized)
         return;
 
-    // One-pole high-pass filter (about 17 Hz at 22050 Hz), emulates the C24 coupling capacitor: removes DC offset
-    static int prevInL = 0, prevOutL = 0, prevInR = 0, prevOutR = 0;
-    int inL = (short)L, inR = (short)R;
-    prevOutL = inL - prevInL + prevOutL * 995 / 1000;  prevInL = inL;
-    prevOutR = inR - prevInR + prevOutR * 995 / 1000;  prevInR = inR;
-    L = (unsigned short)(short)max(-32768, min(32767, prevOutL));
-    R = (unsigned short)(short)max(-32768, min(32767, prevOutR));
+    // SoundBoard already models the coupling capacitors. Feed the same PCM as the recorder.
 
     unsigned int word = ((unsigned int)R << 16) + L;
     memcpy(&buffer[bufcurpos], &word, 4);

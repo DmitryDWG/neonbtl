@@ -74,6 +74,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <Optimization>Disabled</Optimization>
       <PreprocessorDefinitions>WIN32;_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MinimalRebuild>true</MinimalRebuild>
@@ -99,6 +100,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <ClCompile>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -125,6 +127,7 @@
       <Command>"!version.bat"</Command>
     </PreBuildEvent>
     <ClCompile>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;PRODUCT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -165,6 +168,24 @@
     <ClCompile Include="MainWindow.cpp" />
     <ClCompile Include="MemoryView.cpp" />
     <ClCompile Include="emubase\pit8253.cpp" />
+    <ClCompile Include="emubase\Usart8251.cpp" />
+    <ClCompile Include="emubase\SoundBoard.cpp" />
+    <ClCompile Include="SerialTcp.cpp" />
+    <ClCompile Include="emubase\Ym2149.cpp" />
+    <ClCompile Include="emubase\CardT16.cpp" />
+    <ClCompile Include="emubase\CardT16Chan.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="emubase\CardT16Xmp.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="emubase\CardT16Tsf.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="CardT16Net.cpp" />
+    <ClCompile Include="VideoRecorder.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="ScreenView.cpp" />
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="SoundGen.cpp" />
@@ -185,6 +206,13 @@
     <ClInclude Include="emubase\Defines.h" />
     <ClInclude Include="emubase\Emubase.h" />
     <ClInclude Include="emubase\Processor.h" />
+    <ClInclude Include="emubase\Usart8251.h" />
+    <ClInclude Include="emubase\SoundBoard.h" />
+    <ClInclude Include="SerialTcp.h" />
+    <ClInclude Include="emubase\Ym2149.h" />
+    <ClInclude Include="emubase\CardT16.h" />
+    <ClInclude Include="CardT16Net.h" />
+    <ClInclude Include="VideoRecorder.h" />
     <ClInclude Include="Emulator.h" />
     <ClInclude Include="Main.h" />
     <ClInclude Include="res\resource.h" />

@@ -64,7 +64,16 @@ void MainWindow_DoEmulatorFloppy(int slot);
 void MainWindow_DoEmulatorHardDrive();
 void MainWindow_DoEmulatorConf(NeonConfiguration configuration);
 void MainWindow_DoEmulatorConfRam(int command);
+void MainWindow_DoEmulatorSoundMode(int mode);  // NEONBTL-NG
+void MainWindow_DoConfComTcp();  // NEONBTL-NG
+void MainWindow_DoConfComPort();  // NEONBTL-NG
+void MainWindow_DoConfCardT16();  // NEONBTL-NG
+void MainWindow_UpdateSerialStatus();  // NEONBTL-NG
+void MainWindow_DoEmulatorConfBkWindow();
+void MainWindow_DoEmulatorConfRomFile();
 void MainWindow_DoFileScreenshot();
+void MainWindow_DoFileRecordVideo(bool dialog);  // NEONBTL-NG: MP4 recording
+void MainWindow_DoFileRecordStop();
 void MainWindow_DoFileScreenshotToClipboard();
 void MainWindow_DoFileScreenshotSaveAs();
 void MainWindow_DoFileSettings();
@@ -173,7 +182,7 @@ BOOL MainWindow_InitToolbar()
     addbitmap.nID = IDB_TOOLBAR;
     SendMessage(m_hwndToolbar, TB_ADDBITMAP, 2, (LPARAM)&addbitmap);
 
-    TBBUTTON buttons[10];
+    TBBUTTON buttons[11];
     ZeroMemory(buttons, sizeof(buttons));
     for (size_t i = 0; i < sizeof(buttons) / sizeof(TBBUTTON); i++)
     {
@@ -209,6 +218,9 @@ BOOL MainWindow_InitToolbar()
     buttons[9].idCommand = ID_FILE_SCREENSHOT;
     buttons[9].iBitmap = ToolbarImageScreenshot;
     buttons[9].fsStyle = BTNS_BUTTON;
+    buttons[10].idCommand = ID_FILE_RECORDQUICK;  // NEONBTL-NG: start video recording with the default name / stop (as F9)
+    buttons[10].iBitmap = ToolbarImageRecord;
+    buttons[10].fsStyle = BTNS_BUTTON;
 
     SendMessage(m_hwndToolbar, TB_ADDBUTTONS, (WPARAM) sizeof(buttons) / sizeof(TBBUTTON), (LPARAM) &buttons);
 
@@ -231,12 +243,7 @@ BOOL MainWindow_InitStatusbar()
     if (!m_hwndStatusbar)
         return FALSE;
 
-    int statusbarParts[5];
-    statusbarParts[0] = 410;
-    statusbarParts[1] = 455;  // Sound
-    statusbarParts[2] = 525;  // FD Motor
-    statusbarParts[3] = 595;  // FPS
-    statusbarParts[4] = -1;   // Uptime
+    int statusbarParts[7] = {280, 325, 395, 465, 605, 785, -1};
     SendMessage(m_hwndStatusbar, SB_SETPARTS, sizeof(statusbarParts) / sizeof(int), (LPARAM) statusbarParts);
 
     return TRUE;
@@ -306,9 +313,10 @@ void MainWindow_RestorePositionAndShow()
 void MainWindow_UpdateWindowTitle()
 {
     LPCTSTR emustate = g_okEmulatorRunning ? _T("run") : _T("stop");
-    int memsize = g_pBoard->GetConfiguration() & NEON_COPT_RAMSIZE_MASK;
+    int memsize = NeonConfRamKb(g_pBoard->GetConfiguration());
     TCHAR buffer[100];
-    wsprintf(buffer, _T("%s - %d KB - [%s]"), g_szTitle, memsize, emustate);
+    wsprintf(buffer, _T("%s%s - %d KB - [%s]"), g_szTitle,
+             g_pBoard->IsBkWindow() ? _T(" [BK]") : _T(""), memsize, emustate);
     SetWindowText(g_hwnd, buffer);
 }
 
@@ -687,7 +695,22 @@ void MainWindow_UpdateMenu()
     CheckMenuItem(hMenu, ID_EMULATOR_AUTOSTART, (Settings_GetAutostart() ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(hMenu, ID_EMULATOR_SOUND, (Settings_GetSound() ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(hMenu, ID_EMULATOR_COVOX, (Settings_GetSoundCovox() ? MF_CHECKED : MF_UNCHECKED));
+    // NEONBTL-NG: sound output mode, serial TCP console
+    {
+        UINT soundcmd = ID_EMULATOR_SOUND_MONO;
+        if (Settings_GetSoundMode() == NEON_SOUND_STEREO_RDC) soundcmd = ID_EMULATOR_SOUND_STEREO;
+        CheckMenuRadioItem(hMenu, ID_EMULATOR_SOUND_MONO, ID_EMULATOR_SOUND_STEREO, soundcmd, MF_BYCOMMAND);
+        CheckMenuItem(hMenu, ID_CONF_COM_TCP, (Settings_GetSerialTcp() ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(hMenu, ID_CONF_CARD_T16, (Settings_GetCardT16() ? MF_CHECKED : MF_UNCHECKED));  // NEONBTL-NG ARGON
+        MainWindow_UpdateSerialStatus();
+    }
     CheckMenuItem(hMenu, ID_EMULATOR_MOUSE, (Settings_GetMouse() ? MF_CHECKED : MF_UNCHECKED));
+    // NEONBTL-NG: video recording
+    EnableMenuItem(hMenu, ID_FILE_RECORDVIDEO, Emulator_IsRecording() ? MF_GRAYED : MF_ENABLED);
+    EnableMenuItem(hMenu, ID_FILE_RECORDQUICK, Emulator_IsRecording() ? MF_GRAYED : MF_ENABLED);
+    EnableMenuItem(hMenu, ID_FILE_RECORDSTOP, Emulator_IsRecording() ? MF_ENABLED : MF_GRAYED);
+    MainWindow_SetToolbarImage(ID_FILE_RECORDQUICK, Emulator_IsRecording() ? ToolbarImageRecordStop : ToolbarImageRecord);
+    SendMessage(m_hwndToolbar, TB_CHECKBUTTON, ID_FILE_RECORDQUICK, (Emulator_IsRecording() ? 1 : 0));
 
     MainWindow_SetToolbarImage(ID_EMULATOR_SOUND, (Settings_GetSound() ? ToolbarImageSoundOn : ToolbarImageSoundOff));
     EnableMenuItem(hMenu, ID_DEBUG_STEPINTO, (g_okEmulatorRunning ? MF_DISABLED : MF_ENABLED));
@@ -706,7 +729,7 @@ void MainWindow_UpdateMenu()
     CheckMenuRadioItem(hMenu, ID_EMULATOR_SPEED10, ID_EMULATOR_SPEED400, speedcmd, MF_BYCOMMAND);
 
     UINT ramcmd = ID_CONF_RAM512;
-    switch (Settings_GetConfiguration() & NEON_COPT_RAMSIZE_MASK)
+    switch (NeonConfRamKb(Settings_GetConfiguration()))
     {
     case 512:  ramcmd = ID_CONF_RAM512;  break;
     case 1024: ramcmd = ID_CONF_RAM1024; break;
@@ -718,26 +741,8 @@ void MainWindow_UpdateMenu()
     }
     CheckMenuRadioItem(hMenu, ID_CONF_RAM512, ID_CONF_RAM4096, ramcmd, MF_BYCOMMAND);
 
-    // Emulator|FloppyX
-    CheckMenuItem(hMenu, ID_EMULATOR_FLOPPY0, (g_pBoard->IsFloppyImageAttached(0) ? MF_CHECKED : MF_UNCHECKED));
-    CheckMenuItem(hMenu, ID_EMULATOR_FLOPPY1, (g_pBoard->IsFloppyImageAttached(1) ? MF_CHECKED : MF_UNCHECKED));
-    MainWindow_SetToolbarImage(ID_EMULATOR_FLOPPY0,
-            g_pBoard->IsFloppyImageAttached(0) ? (g_pBoard->IsFloppyReadOnly(0) ? ToolbarImageFloppyDiskWP : ToolbarImageFloppyDisk) : ToolbarImageFloppySlot);
-    MainWindow_SetToolbarImage(ID_EMULATOR_FLOPPY1,
-            g_pBoard->IsFloppyImageAttached(1) ? (g_pBoard->IsFloppyReadOnly(1) ? ToolbarImageFloppyDiskWP : ToolbarImageFloppyDisk) : ToolbarImageFloppySlot);
-    MainWindow_SetToolbarImage(ID_EMULATOR_HARDDRIVE,
-            g_pBoard->IsHardImageAttached() ? (g_pBoard->IsHardImageReadOnly() ? ToolbarImageHardDriveWP : ToolbarImageHardDrive) : ToolbarImageHardSlot);
+    CheckMenuItem(hMenu, ID_CONF_BKWIN, (Settings_GetConfiguration() & NEON_COPT_BKWIN) ? MF_CHECKED : MF_UNCHECKED);
 
-    // Debug menu
-    BOOL okDebug = Settings_GetDebug();
-    CheckMenuItem(hMenu, ID_VIEW_DEBUG, (okDebug ? MF_CHECKED : MF_UNCHECKED));
-    CheckMenuItem(hMenu, ID_VIEW_INSTRHISTORY, (Settings_GetInstrHistory() ? MF_CHECKED : MF_UNCHECKED));
-    EnableMenuItem(hMenu, ID_VIEW_INSTRHISTORY, (okDebug ? MF_ENABLED : MF_DISABLED));
-    EnableMenuItem(hMenu, ID_DEBUG_SUBTITLES, (okDebug ? MF_ENABLED : MF_DISABLED));
-    EnableMenuItem(hMenu, ID_DEBUG_STEPINTO, (okDebug ? MF_ENABLED : MF_DISABLED));
-    EnableMenuItem(hMenu, ID_DEBUG_STEPOVER, (okDebug ? MF_ENABLED : MF_DISABLED));
-    EnableMenuItem(hMenu, ID_DEBUG_CLEARCONSOLE, (okDebug ? MF_ENABLED : MF_DISABLED));
-    EnableMenuItem(hMenu, ID_DEBUG_DELETEALLBREAKPTS, (okDebug ? MF_ENABLED : MF_DISABLED));
 }
 
 // Process menu command
@@ -760,6 +765,25 @@ bool MainWindow_DoCommand(int commandId)
         break;
     case ID_FILE_SAVESCREENSHOTAS:
         MainWindow_DoFileScreenshotSaveAs();
+        break;
+    case ID_FILE_RECORDVIDEO:  // NEONBTL-NG
+        MainWindow_DoFileRecordVideo(true);
+        break;
+    case ID_FILE_RECORDQUICK:  // F9: start with the default name / stop
+        {
+            static DWORD dwLastToggle = 0;  // a held F9 repeats WM_KEYDOWN: one toggle per 0.7 s
+            DWORD dwNow = ::GetTickCount();
+            if (dwLastToggle != 0 && dwNow - dwLastToggle < 700)
+                break;
+            dwLastToggle = dwNow;
+            if (Emulator_IsRecording())
+                MainWindow_DoFileRecordStop();
+            else
+                MainWindow_DoFileRecordVideo(false);
+        }
+        break;
+    case ID_FILE_RECORDSTOP:
+        MainWindow_DoFileRecordStop();
         break;
     case ID_FILE_SETTINGS:
         MainWindow_DoFileSettings();
@@ -812,6 +836,21 @@ bool MainWindow_DoCommand(int commandId)
     case ID_EMULATOR_COVOX:
         MainWindow_DoEmulatorCovox();
         break;
+    case ID_EMULATOR_SOUND_MONO:  // NEONBTL-NG
+        MainWindow_DoEmulatorSoundMode(NEON_SOUND_MONO_SPEAKER);
+        break;
+    case ID_EMULATOR_SOUND_STEREO:
+        MainWindow_DoEmulatorSoundMode(NEON_SOUND_STEREO_RDC);
+        break;
+    case ID_CONF_COM_TCP:
+        MainWindow_DoConfComTcp();
+        break;
+    case ID_CONF_COM_PORT:
+        MainWindow_DoConfComPort();
+        break;
+    case ID_CONF_CARD_T16:
+        MainWindow_DoConfCardT16();
+        break;
     case ID_CONF_RAM512:
     case ID_CONF_RAM1024:
     case ID_CONF_RAM2048:
@@ -819,6 +858,12 @@ bool MainWindow_DoCommand(int commandId)
     case ID_CONF_RAM2048N512:
     case ID_CONF_RAM4096:
         MainWindow_DoEmulatorConfRam(commandId);
+        break;
+    case ID_CONF_BKWIN:
+        MainWindow_DoEmulatorConfBkWindow();
+        break;
+    case ID_CONF_ROMFILE:
+        MainWindow_DoEmulatorConfRomFile();
         break;
     case ID_EMULATOR_MOUSE:
         MainWindow_DoEmulatorMouse();
@@ -994,6 +1039,62 @@ void MainWindow_DoEmulatorCovox()
     MainWindow_UpdateMenu();
 }
 
+// NEONBTL-NG: sound output mode (SoundBoard.cpp): original speaker / RDC stereo = NG XP4 / NG speaker; no machine reset needed
+void MainWindow_DoEmulatorSoundMode(int mode)
+{
+    Settings_SetSoundMode((WORD)mode);
+    Emulator_SetSoundMode(mode);
+    MainWindow_UpdateMenu();
+}
+
+// NEONBTL-NG: TCP console of the serial port on 127.0.0.1 (no machine reset needed)
+void MainWindow_UpdateSerialStatus()
+{
+    TCHAR buf[96];
+    Emulator_GetSerialTcpStatus(buf, 96);
+    MainWindow_SetStatusbarText(StatusbarPartSerial, buf);
+}
+void MainWindow_DoConfComTcp()
+{
+    BOOL on = !Settings_GetSerialTcp();
+    Settings_SetSerialTcp(on);
+    if (!Emulator_SetSerialTcp(on != 0, Settings_GetSerialTcpPort()))
+    {
+        TCHAR msg[160];
+        _sntprintf(msg, 159, _T("Не удалось открыть порт TCP 127.0.0.1:%u (занят другой программой?). Выберите другой: Configuration > COM: порт TCP."),
+                (unsigned)Settings_GetSerialTcpPort());
+        msg[159] = 0;
+        AlertWarning(msg);
+    }
+    MainWindow_UpdateMenu();
+}
+// NEONBTL-NG ARGON: slot card YM2149F + virtual modem on/off (like plugging the card in: takes effect at once)
+void MainWindow_DoConfCardT16()
+{
+    BOOL on = !Settings_GetCardT16();
+    Settings_SetCardT16(on);
+    Emulator_SetCardT16(on != 0);
+    TCHAR buf[120];
+    Emulator_GetCardT16Status(buf, 120);
+    MainWindow_SetStatusbarText(StatusbarPartMessage, on ? buf : _T("ARGON: карта извлечена"));
+    MainWindow_UpdateMenu();
+}
+void MainWindow_DoConfComPort()
+{
+    WORD port = Settings_GetSerialTcpPort();
+    if (!InputBoxComPort(g_hwnd, &port))
+        return;
+    Settings_SetSerialTcpPort(port);
+    if (Settings_GetSerialTcp() && !Emulator_SetSerialTcp(true, port))
+    {
+        TCHAR msg[160];
+        _sntprintf(msg, 159, _T("Не удалось открыть порт TCP 127.0.0.1:%u (занят другой программой?)."), (unsigned)port);
+        msg[159] = 0;
+        AlertWarning(msg);
+    }
+    MainWindow_UpdateMenu();
+}
+
 void MainWindow_DoEmulatorMouse()
 {
     Settings_SetMouse(!Settings_GetMouse());
@@ -1079,6 +1180,59 @@ void MainWindow_DoFileScreenshotSaveAs()
     }
 }
 
+// NEONBTL-NG: video recording to MP4 (H.264 + AAC; Emulator_StartRecording). Default file NEONBTL_YYYYMMDD_HHMMSS.mp4 in the
+// current directory (where Screenshot puts its files); F9 starts without the dialog.
+void MainWindow_DoFileRecordVideo(bool dialog)
+{
+    if (Emulator_IsRecording())
+        return;
+    TCHAR bufDir[MAX_PATH];
+    if (::GetCurrentDirectory(MAX_PATH, bufDir) == 0)
+        bufDir[0] = 0;
+    SYSTEMTIME st;
+    ::GetLocalTime(&st);
+    TCHAR bufFileName[MAX_PATH];
+    _sntprintf(bufFileName, MAX_PATH - 1, _T("NEONBTL_%04d%02d%02d_%02d%02d%02d.mp4"),
+            st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    bufFileName[MAX_PATH - 1] = 0;
+    if (dialog)
+    {
+        if (!ShowSaveDialogEx(g_hwnd, _T("Записать видео (MP4: H.264 + AAC)"),
+                _T("MP4 video (*.mp4)\0*.mp4\0\0"), _T("mp4"), bufDir[0] ? bufDir : NULL, bufFileName))
+            return;
+        size_t len = _tcslen(bufFileName);  // MP4 only: other extension -> + ".mp4"
+        if ((len < 4 || _tcsicmp(bufFileName + len - 4, _T(".mp4")) != 0) && len + 4 < MAX_PATH)
+            _tcscat(bufFileName, _T(".mp4"));
+    }
+    else if (bufDir[0] != 0 && _tcslen(bufDir) + _tcslen(bufFileName) + 2 < MAX_PATH)
+    {
+        TCHAR full[MAX_PATH];
+        _sntprintf(full, MAX_PATH - 1, _T("%s\\%s"), bufDir, bufFileName);
+        full[MAX_PATH - 1] = 0;
+        _tcscpy(bufFileName, full);
+    }
+
+    TCHAR msg[400];
+    if (!Emulator_StartRecording(bufFileName, msg, 400))
+    {
+        MainWindow_SetStatusbarText(StatusbarPartMessage, _T("Запись видео не начата"));
+        AlertWarning(msg);
+    }
+    else
+        MainWindow_SetStatusbarText(StatusbarPartMessage, msg);
+    MainWindow_UpdateMenu();
+}
+
+void MainWindow_DoFileRecordStop()
+{
+    TCHAR msg[400];
+    bool ok = Emulator_StopRecording(msg, 400);
+    MainWindow_SetStatusbarText(StatusbarPartMessage, msg);
+    if (!ok)
+        AlertWarning(msg);
+    MainWindow_UpdateMenu();
+}
+
 void MainWindow_DoFileSettings()
 {
     ShowSettingsDialog();
@@ -1102,7 +1256,59 @@ void MainWindow_DoEmulatorConf(NeonConfiguration configuration)
     MainWindow_UpdateMenu();
     MainWindow_UpdateWindowTitle();
     MainWindow_UpdateAllViews();
+
+    MainWindow_CheckBkWinRam(true);  // NEONBTL-NG
 }
+// NEONBTL-NG: jumper BKWIN with RAM 2 MB -- the BK window (RAM block at 2 MB + A11..A0, ADR-0163) is in the absent bank 1:
+// warning in the status bar (and a message box when alert), see emu-ng-fixes2.md §1
+void MainWindow_CheckBkWinRam(bool alert)
+{
+    static bool shown = false;
+    if (!NeonConfBkWinWithoutBank1(g_pBoard->GetConfiguration()))
+    {
+        if (shown)
+            MainWindow_SetStatusbarText(StatusbarPartMessage, _T(""));
+        shown = false;
+        return;
+    }
+    MainWindow_SetStatusbarText(StatusbarPartMessage, _T("BKWIN: окно БК в отсутствующем банке; выберите 4 МБ"));
+    shown = true;
+    if (alert)
+        AlertWarning(_T("Окно BKWIN включено, но ОЗУ 2 МБ.\n")
+                _T("Окно БК (ОЗУ 2 МБ + A11…A0) указывает в отсутствующий банк 1: ")
+                _T("чтение даёт 0, запись теряется — BKEMUL работать не будет.\n\n")
+                _T("Нужно ОЗУ 4 МБ: Configuration → 4096 KB (или ключ /ram:4096)."));
+}
+void MainWindow_DoEmulatorConfBkWindow()
+{
+    int conf = Settings_GetConfiguration();
+    MainWindow_DoEmulatorConf((NeonConfiguration)(conf ^ NEON_COPT_BKWIN));
+}
+void MainWindow_DoEmulatorConfRomFile()
+{
+    TCHAR bufFileName[MAX_PATH];
+    Settings_GetRomFilePath(bufFileName);
+    OPENFILENAME ofn;
+    ZeroMemory(&ofn, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_hwnd;
+    ofn.hInstance = g_hInst;
+    ofn.lpstrTitle = _T("ROM image (16384 bytes)");
+    ofn.lpstrFilter = _T("ROM images (*.rom;*.bin)\0*.rom;*.bin\0All Files (*.*)\0*.*\0\0");
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+    ofn.lpstrFile = bufFileName;
+    ofn.nMaxFile = sizeof(bufFileName) / sizeof(TCHAR);
+    if (!GetOpenFileName(&ofn))
+        return;
+    Settings_SetRomFilePath(bufFileName);
+    {
+        if (!AlertOkCancel(_T("Reset required to load the new ROM.\nAre you agree?")))
+            return;
+        Emulator_InitConfiguration(g_nEmulatorConfiguration);
+        MainWindow_UpdateAllViews();
+    }
+}
+
 void MainWindow_DoEmulatorConfRam(int command)
 {
     uint32_t memsize = 512;
@@ -1203,6 +1409,17 @@ void MainWindow_OnToolbarGetInfoTip(LPNMTBGETINFOTIP lpnm)
 {
     int commandId = lpnm->iItem;
 
+    if (commandId == ID_FILE_RECORDQUICK)  // NEONBTL-NG
+    {
+        _tcsncpy_s(lpnm->pszText, lpnm->cchTextMax, Emulator_IsRecording() ?
+                _T("Остановить запись видео (F9)") : _T("Записать видео, MP4 в текущий каталог (F9)"), _TRUNCATE);
+        return;
+    }
+    if (commandId == ID_FILE_SCREENSHOT)
+    {
+        _tcsncpy_s(lpnm->pszText, lpnm->cchTextMax, _T("Снимок экрана, PNG в текущий каталог"), _TRUNCATE);
+        return;
+    }
     if (commandId == ID_EMULATOR_FLOPPY0 || commandId == ID_EMULATOR_FLOPPY1)
     {
         int floppyslot = 0;

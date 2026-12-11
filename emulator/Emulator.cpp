@@ -19,6 +19,9 @@ NEONBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "Views.h"
 #include "emubase/Emubase.h"
 #include "SoundGen.h"
+#include "SerialTcp.h"
+#include "CardT16Net.h"
+#include "VideoRecorder.h"
 #include "util/lz4.h"
 
 
@@ -41,6 +44,19 @@ uint16_t m_wEmulatorSoundSpeed = 100;
 
 bool m_okEmulatorSerial = false;
 FILE* m_fpEmulatorSerialOut = nullptr;
+// NEONBTL-NG: TCP console of the serial port (SerialTcp.cpp), polled once per frame
+CSerialTcpServer m_SerialTcp;
+bool m_okEmulatorSerialTcp = false;
+int m_nEmulatorSerialTcpPort = 0;
+std::string m_sEmulatorSerialTcpError;
+// NEONBTL-NG: ARGON slot card (emubase/CardT16.cpp) -- host sockets of the virtual modem, polled once per frame
+CCardT16Net m_CardT16Net;
+// NEONBTL-NG: video recording (VideoRecorder.cpp): MP4, H.264 + AAC, frames and samples of the emulated time
+CVideoRecorder m_Recorder;
+int m_nRecordScreenMode = 2;
+int m_nRecordStatusSec = -1;
+uint64_t m_nRecordStatusWaits = 0;
+void Emulator_RecordAfterFrame();
 
 long m_nFrameCount = 0;
 uint32_t m_dwTickCount = 0;
@@ -64,13 +80,27 @@ const size_t NEON_ROM_SIZE = 16384;
 
 bool Emulator_LoadNeonRom()
 {
+
     void * pData = ::calloc(NEON_ROM_SIZE, 1);
     if (pData == nullptr)
         return false;
 
-    FILE* fpFile = ::_tfsopen(NEON_ROM_FILENAME, _T("rb"), _SH_DENYWR);
+    TCHAR romPath[MAX_PATH];
+    Settings_GetRomFilePath(romPath);
+    const bool explicitRom = romPath[0] != 0;
+    FILE* fpFile = ::_tfsopen(explicitRom ? romPath : NEON_ROM_FILENAME, _T("rb"), _SH_DENYWR);
+    if (explicitRom && fpFile == nullptr) { ::free(pData); return false; }
     if (fpFile != nullptr)
     {
+        ::fseek(fpFile, 0, SEEK_END);
+        long romSize = ::ftell(fpFile);
+        ::rewind(fpFile);
+        if (romSize != (long)NEON_ROM_SIZE)
+        {
+            ::fclose(fpFile);
+            ::free(pData);
+            return false;
+        }
         size_t dwBytesRead = ::fread(pData, 1, NEON_ROM_SIZE, fpFile);
         ::fclose(fpFile);
         if (dwBytesRead != NEON_ROM_SIZE)
@@ -152,8 +182,14 @@ void Emulator_Done()
 
     g_pBoard->SetInstructionCallback(nullptr);
     g_pBoard->SetInterruptCallback(nullptr);
+    if (m_Recorder.IsRecording())  // NEONBTL-NG: closing the window -- complete the MP4 file
+        Emulator_StopRecording(nullptr, 0);
+
     g_pBoard->SetSoundGenCallback(nullptr);
     SoundGen_Finalize();
+
+    m_CardT16Net.Close();  // NEONBTL-NG ARGON: before the card goes with the board
+    m_CardT16Net.Attach(nullptr);
 
     delete g_pBoard;
     g_pBoard = nullptr;
@@ -165,6 +201,12 @@ void Emulator_Done()
 
 bool Emulator_InitConfiguration(NeonConfiguration configuration)
 {
+    if (m_Recorder.IsRecording())  // NEONBTL-NG: the machine is reset -- the recording ends here
+    {
+        Emulator_StopRecording(nullptr, 0);
+        MainWindow_UpdateMenu();
+    }
+
     g_pBoard->SetConfiguration((uint16_t)configuration);
 
     if (!Emulator_LoadNeonRom())
@@ -222,9 +264,18 @@ void Emulator_Stop()
     MainWindow_UpdateAllViews();
 }
 
+void ScreenView_ResetKeyboardRus();  // ScreenView.cpp (NEONBTL-NG: режим РУС клавиатуры)
+
 void Emulator_Reset()
 {
     ASSERT(g_pBoard != nullptr);
+    ScreenView_ResetKeyboardRus();  // NEONBTL-NG: после сброса ВПО в ЛАТ
+
+    if (m_Recorder.IsRecording())  // NEONBTL-NG: reset ends the recording (the file is completed)
+    {
+        Emulator_StopRecording(nullptr, 0);
+        MainWindow_UpdateMenu();
+    }
 
     g_pBoard->Reset();
     Emulator_ClearHistory();
@@ -425,7 +476,8 @@ void Emulator_SetSound(bool soundOnOff)
         }
         else
         {
-            g_pBoard->SetSoundGenCallback(nullptr);
+            if (!m_Recorder.IsRecording())  // NEONBTL-NG: the recording keeps the sound path running
+                g_pBoard->SetSoundGenCallback(nullptr);
             SoundGen_Finalize();
         }
     }
@@ -444,6 +496,76 @@ void CALLBACK Emulator_SerialOut_Callback(uint8_t byte)
     {
         ::fwrite(&byte, 1, 1, m_fpEmulatorSerialOut);
     }
+    if (m_okEmulatorSerialTcp)  // NEONBTL-NG: also to the TCP client (dropped while nobody is connected)
+        m_SerialTcp.Send(byte);
+}
+
+// NEONBTL-NG: TCP console 127.0.0.1:port for the serial port (KR580VV51A D17); returns false if the port cannot be opened
+bool Emulator_SetSerialTcp(bool onOff, int port)
+{
+    m_SerialTcp.Stop();
+    m_okEmulatorSerialTcp = false;
+    m_sEmulatorSerialTcpError.clear();
+    m_nEmulatorSerialTcpPort = port;
+    if (!onOff)
+        return true;
+    std::string err;
+    if (port <= 0 || port > 65535 || !m_SerialTcp.Start((unsigned short)port, &err))
+    {
+        m_sEmulatorSerialTcpError = err.empty() ? "bad port" : err;
+        return false;
+    }
+    m_okEmulatorSerialTcp = true;
+    if (!m_okEmulatorSerial)
+        Emulator_SetSerial(true);  // the board callback feeds both serial.log and the TCP client
+    return true;
+}
+
+void Emulator_GetSerialTcpStatus(LPTSTR buffer, int size)
+{
+    if (!m_sEmulatorSerialTcpError.empty())
+        _sntprintf(buffer, size - 1, _T("COM: порт %d занят/ошибка"), m_nEmulatorSerialTcpPort);
+    else if (!m_okEmulatorSerialTcp)
+        *buffer = 0;
+    else if (m_SerialTcp.IsConnected())
+        _sntprintf(buffer, size - 1, _T("COM: 127.0.0.1:%d, клиент подключён%s"), m_nEmulatorSerialTcpPort, m_SerialTcp.IsTelnet() ? _T(" (Telnet)") : _T(""));
+    else
+        _sntprintf(buffer, size - 1, _T("COM: 127.0.0.1:%d, ожидание"), m_nEmulatorSerialTcpPort);
+    buffer[size - 1] = 0;
+}
+
+void Emulator_SetSoundMode(int mode)
+{
+    g_pBoard->SetSoundMode(mode);
+}
+
+void Emulator_SetCardT16(bool onOff)
+{
+    m_CardT16Net.Close();
+    m_CardT16Net.Attach(nullptr);
+    g_pBoard->EnableCardT16(onOff);
+    CCardT16* card = g_pBoard->GetCardT16();
+    if (card == nullptr)
+        return;
+    DWORD clock = Settings_GetCardT16Clock();
+    card->Ym().SetClock(clock >= 100000 && clock <= 4000000 ? (double)clock : 1750000.0);
+    WORD stereo = Settings_GetCardT16Stereo();
+    card->Ym().SetStereo(stereo <= 2 ? (int)stereo : CYm2149::STEREO_ACB);
+    m_CardT16Net.SetAllowAny(Settings_GetCardT16NetAny() != 0);
+    m_CardT16Net.Attach(card);
+}
+
+void Emulator_GetCardT16Status(LPTSTR buffer, int size)
+{
+    CCardT16* card = g_pBoard->GetCardT16();
+    if (card == nullptr)
+        *buffer = 0;
+    else if (card->IsOnline())
+        _sntprintf(buffer, size - 1, _T("ARGON: связь с %S"), m_CardT16Net.GetPeer().c_str());
+    else
+        _sntprintf(buffer, size - 1, _T("ARGON: YM %u Гц, модем: %s"), (unsigned)Settings_GetCardT16Clock(),
+                   card->IsCommandMode() ? _T("команды") : _T("данные"));
+    buffer[size - 1] = 0;
 }
 
 void Emulator_SetSerial(bool onOff)
@@ -609,7 +731,31 @@ bool Emulator_SystemFrame()
     if (Settings_GetMouse())
         ScreenView_UpdateMouse();
 
-    if (!g_pBoard->SystemFrame())
+    if (m_okEmulatorSerialTcp)  // NEONBTL-NG: bytes from the TCP client -> host queue of the USART receiver (paced by the line rate)
+    {
+        static std::vector<uint8_t> received;
+        received.clear();
+        bool wasConnected = m_SerialTcp.IsConnected();
+        m_SerialTcp.Poll(received);
+        if (!received.empty())
+            g_pBoard->SerialHostPush(received.data(), received.size());
+        if (wasConnected != m_SerialTcp.IsConnected())
+        {
+            TCHAR buf[96];
+            Emulator_GetSerialTcpStatus(buf, 96);
+            MainWindow_SetStatusbarText(StatusbarPartSerial, buf);
+        }
+    }
+
+    if (g_pBoard->GetCardT16() != nullptr)  // NEONBTL-NG ARGON: virtual modem sockets
+        m_CardT16Net.Poll();
+
+    bool okFrame = g_pBoard->SystemFrame();
+
+    if (m_Recorder.IsRecording())  // NEONBTL-NG: video frame of the recording (also after a partial frame -- by the audio clock)
+        Emulator_RecordAfterFrame();
+
+    if (!okFrame)
     {
         CProcessor* pProc = g_pBoard->GetCPU();
         uint16_t address = pProc->GetPC();
@@ -674,13 +820,152 @@ void CALLBACK Emulator_SoundGenCallback(unsigned short L, unsigned short R)
     {
         // Get lower byte from printer port output register
         unsigned short data = g_pBoard->GetPrinterOutPort();
-        // Merge with channel data: both are signed, covox byte is centered; halve the sum to avoid overflow
-        int covox = (int)((data & 0xff) << 7) - 0x4000;
-        L = (unsigned short)(short)(((int)(short)L + covox) / 2);
-        R = (unsigned short)(short)(((int)(short)R + covox) / 2);
+        // Merge with channel data -- NEONBTL-NG: the samples are signed 16-bit now (CSoundBoard); the Covox byte is centred at 128
+        // DC block 5 Hz (amplifier input coupling): the idle port byte (0 after reset) gives no offset; same in emuhl-ng --covox
+        static bool primed = false;
+        static float x1 = 0.0f, y1 = 0.0f;
+        float x = (float)(((int)(data & 0xff) - 128) * 128);
+        if (!primed) { x1 = x; primed = true; }
+        y1 = 0.99935f * (y1 + x - x1);
+        x1 = x;
+        int l = (short)L + (int)y1;
+        int r = (short)R + (int)y1;
+        L = (unsigned short)(short)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
+        R = (unsigned short)(short)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
     }
 
-    SoundGen_FeedDAC(L, R);
+    m_Recorder.AddAudio(L, R);  // NEONBTL-NG: the same samples as the speaker (no-op when not recording)
+
+    SoundGen_FeedDAC(L, R);  // does nothing while the sound is off (recording without sound output)
+}
+
+// NEONBTL-NG: video recording -------------------------------------------------------------------------------------------
+
+static void Emulator_RecordCapture()
+{
+    if (!m_Recorder.WantFrame())
+        return;
+    uint32_t* bits = m_Recorder.AcquireFrame();  // waits while the encoder queue is full: frames are never dropped
+    if (bits == nullptr)
+        return;
+    Emulator_PrepareScreenRGB32(bits, m_nRecordScreenMode);  // the renderer of ScreenView / Save Screenshot
+    m_Recorder.SubmitFrame();
+}
+
+static void Emulator_UpdateRecordStatus(bool force)
+{
+    int sec = (int)m_Recorder.GetSeconds();
+    uint64_t waits = m_Recorder.GetWaitCount();
+    if (!force && sec == m_nRecordStatusSec && waits == m_nRecordStatusWaits)
+        return;
+    m_nRecordStatusSec = sec;
+    m_nRecordStatusWaits = waits;
+    TCHAR buffer[80];
+    if (waits == 0)
+        _sntprintf(buffer, 79, _T("\x25CF REC %02d:%02d:%02d"), sec / 3600, sec / 60 % 60, sec % 60);
+    else  // the emulation had to wait for the encoder (nothing is lost, the emulation is slower than real time)
+        _sntprintf(buffer, 79, _T("\x25CF REC %02d:%02d:%02d, ждёт кодер: %u"), sec / 3600, sec / 60 % 60, sec % 60, (unsigned)waits);
+    buffer[79] = 0;
+    MainWindow_SetStatusbarText(StatusbarPartRecord, buffer);
+}
+
+void Emulator_RecordAfterFrame()
+{
+    if (m_Recorder.Failed())
+    {
+        TCHAR msg[300];
+        Emulator_StopRecording(msg, 300);
+        MainWindow_SetStatusbarText(StatusbarPartMessage, msg);
+        MainWindow_UpdateMenu();
+        AlertWarning(msg);
+        return;
+    }
+    Emulator_RecordCapture();
+    Emulator_UpdateRecordStatus(false);
+}
+
+bool Emulator_IsRecording()
+{
+    return m_Recorder.IsRecording();
+}
+
+bool Emulator_StartRecording(LPCTSTR sFilePath, LPTSTR errbuf, int errsize)
+{
+    if (m_Recorder.IsRecording())
+        Emulator_StopRecording(nullptr, 0);
+
+    int mode = (int)Settings_GetRecordScreenMode();  // 0..6 -- fixed size, otherwise the current View mode (as Save Screenshot)
+    if (mode < 0 || mode > 6)
+        mode = ScreenView_GetScreenMode();
+    VideoRecorderOptions opt;
+    Emulator_GetScreenSize(mode, &opt.width, &opt.height);
+    opt.bottomUp = true;  // DIB rows, as ScreenView
+    opt.videoKbps = Settings_GetRecordVideoKbps();
+    opt.audioKbps = Settings_GetRecordAudioKbps();
+    opt.allowHardware = Settings_GetRecordHardware() != 0;
+
+    std::string err;
+    if (!m_Recorder.Start(sFilePath, opt, &err))
+    {
+        if (errbuf != nullptr && errsize > 0)
+        {
+            TCHAR werr[256];
+            ::MultiByteToWideChar(CP_ACP, 0, err.c_str(), -1, werr, 256);
+            werr[255] = 0;
+            _sntprintf(errbuf, errsize - 1, _T("Запись видео не начата: %s"), werr);
+            errbuf[errsize - 1] = 0;
+        }
+        return false;
+    }
+    m_nRecordScreenMode = mode;
+    // the sound path (CSoundBoard + Covox) runs while recording even with the sound output off; with the sound on the callback
+    // is the same -- the board does not reset its filters
+    g_pBoard->SetSoundGenCallback(Emulator_SoundGenCallback);
+    Emulator_RecordCapture();  // frame 0 = the screen now
+    m_nRecordStatusSec = -1;
+    Emulator_UpdateRecordStatus(true);
+    if (errbuf != nullptr && errsize > 0)  // info for the status bar
+    {
+        TCHAR winfo[96];
+        ::MultiByteToWideChar(CP_ACP, 0, m_Recorder.GetEncoderInfo().c_str(), -1, winfo, 96);
+        winfo[95] = 0;
+        LPCTSTR name = _tcsrchr(sFilePath, _T('\\'));
+        _sntprintf(errbuf, errsize - 1, _T("Запись: %s (%dx%d, 50 к/с, %s)"), name ? name + 1 : sFilePath, opt.width, opt.height, winfo);
+        errbuf[errsize - 1] = 0;
+    }
+    return true;
+}
+
+bool Emulator_StopRecording(LPTSTR msgbuf, int msgsize)
+{
+    if (!m_Recorder.IsRecording())
+        return true;
+    std::string err;
+    bool ok = m_Recorder.Stop(&err);  // completes the file (waits for the encoder)
+    if (!m_okEmulatorSound)
+        g_pBoard->SetSoundGenCallback(nullptr);
+    TCHAR msg[400];
+    LPCTSTR path = m_Recorder.GetPath().c_str();
+    LPCTSTR name = _tcsrchr(path, _T('\\'));
+    int sec = (int)(m_Recorder.GetFrames() / CVideoRecorder::FPS);
+    if (ok)
+        _sntprintf(msg, 399, _T("Видео сохранено: %s, %02d:%02d:%02d"), name ? name + 1 : path, sec / 3600, sec / 60 % 60, sec % 60);
+    else
+    {
+        TCHAR werr[256];
+        ::MultiByteToWideChar(CP_ACP, 0, err.c_str(), -1, werr, 256);
+        werr[255] = 0;
+        _sntprintf(msg, 399, _T("Ошибка записи видео %s: %s"), name ? name + 1 : path, werr);
+    }
+    msg[399] = 0;
+    MainWindow_SetStatusbarText(StatusbarPartRecord, nullptr);
+    MainWindow_SetStatusbarText(StatusbarPartMessage, msg);  // also when stopped by Reset / configuration change
+    if (msgbuf != nullptr && msgsize > 0)
+    {
+        _tcsncpy(msgbuf, msg, msgsize - 1);
+        msgbuf[msgsize - 1] = 0;
+    }
+    return ok;
 }
 
 // Update cached values after Run or Step
@@ -780,7 +1065,7 @@ uint32_t Color16Convert(uint16_t color)
     *plinebits++ = color; *plinebits++ = color; *plinebits++ = color; *plinebits++ = color; \
 }
 // Выражение для получения 16-разрядного цвета из палитры; pala = адрес старшего байта
-#define GETPALETTEHILO(pala) ((uint16_t)(pBoard->GetRAMByteView(pala) << 8) | pBoard->GetRAMByteView((pala) + 256))
+#define GETPALETTEHILO(pala) ((uint16_t)(pBoard->GetRAMByteView((pala)) << 8) | pBoard->GetRAMByteView((pala) + 256))   // ADR-0211: + video bank
 
 // Адрес палитры для видеоотрезка; otrhi = старшее слово дескриптора отрезка
 static uint32_t GetSegmentPaletteAddr(uint16_t otrhi, uint32_t tapaddr)
@@ -1500,7 +1785,7 @@ bool Emulator_SaveImage(LPCTSTR sFilePath)
     }
 
     // Allocate memory: 20KB + virtual RAM size
-    const uint32_t stateSize = 20480 + 4096 * 1024;
+    const uint32_t stateSize = 20480 + g_pBoard->GetImageRamBytes();  // 4 MB
     uint8_t* pImage = (uint8_t*) ::calloc(stateSize, 1);
     // Prepare header
     uint32_t* pHeader = (uint32_t*) pImage;
@@ -1573,7 +1858,15 @@ bool Emulator_LoadImage(LPCTSTR sFilePath)
         return false;
     }
 
-    //TODO: Check version and size
+    if (bufHeader[0] != NEONIMAGE_HEADER1 || bufHeader[1] != NEONIMAGE_HEADER2 ||
+        (bufHeader[2] != 0x00010002 && bufHeader[2] != NEONIMAGE_VERSION) ||
+        bufHeader[3] != 20480 + NEON_RAM_MAX_BYTES ||
+        bufHeader[5] == 0 || bufHeader[5] > (uint32_t)LZ4_compressBound((int)bufHeader[3] - 32))
+    {
+        CloseHandle(hFile);
+        AlertWarning(_T("Unsupported or invalid emulator state."));
+        return false;
+    }
 
     int compressedSize = (int)bufHeader[5];
     void* pCompressBuffer = ::calloc(compressedSize, 1);
@@ -1590,7 +1883,7 @@ bool Emulator_LoadImage(LPCTSTR sFilePath)
     }
 
     uint32_t stateSize = bufHeader[3];
-    if (stateSize != 20480 + 4096 * 1024)
+    if (stateSize != 20480 + 4096 * 1024 && stateSize != 20480 + NEON_RAM_MAX_BYTES)
     {
         AlertWarning(_T("Failed to load the emulator state: invalid state size."));
         ::free(pCompressBuffer);
@@ -1601,7 +1894,7 @@ bool Emulator_LoadImage(LPCTSTR sFilePath)
     uint8_t* pImage = (uint8_t*) ::calloc(stateSize, 1);
     int decompressedSize = LZ4_decompress_safe(
             (const char*)pCompressBuffer, (char*)(pImage + 32), compressedSize, (int)stateSize - 32);
-    if (decompressedSize <= 0)
+    if (decompressedSize != (int)stateSize - 32)
     {
         AlertWarning(_T("Failed to decompress the emulator state."));
         ::free(pCompressBuffer);
@@ -1609,6 +1902,23 @@ bool Emulator_LoadImage(LPCTSTR sFilePath)
         return false;
     }
     memcpy(pImage, bufHeader, 32);
+    const uint16_t stateConf = *(const uint16_t*)(pImage + 32);
+    const uint16_t supportedConf = NEON_COPT_BKWIN | NEON_COPT_RAMSIZE_MASK |
+            NEON_COPT_RAMBANK0_MASK | NEON_COPT_RAMBANK1_MASK;
+    if ((stateConf & ~supportedConf) != 0)
+    {
+        AlertWarning(_T("This state belongs to an unsupported machine configuration."));
+        ::free(pCompressBuffer);
+        ::free(pImage);
+        return false;
+    }
+    if (stateSize != 20480 + CMotherboard::ImageRamBytesForConf(*(const uint16_t*)(pImage + 32)))
+    {
+        AlertWarning(_T("Failed to load the emulator state: the state size does not match the RAM configuration."));
+        ::free(pCompressBuffer);
+        ::free(pImage);
+        return false;
+    }
 
     // Restore emulator state from the image
     g_pBoard->LoadFromImage(pImage);

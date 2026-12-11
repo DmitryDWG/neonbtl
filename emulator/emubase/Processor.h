@@ -134,6 +134,9 @@ public:  // Processor control
     void        SetInstructionCallback(INSTRUCTIONCALLBACK callback) { m_pInstructionCallback = callback; }
     // Assign callback for interrupts, nullptr to remove
     void        SetInterruptCallback(INTERRUPTCALLBACK callback) { m_pInterruptCallback = callback; }
+    // NEONBTL-NG (ADR-0187): instruction timings -- false (default) = calibrated on the live board, true = as NeonBTL
+    static void SetTimingNeonBtl(bool neonbtl);
+    static bool IsTimingNeonBtl();
 
 public:  // Saving/loading emulator status (pImage addresses up to 32 bytes)
     void        SaveToImage(uint8_t* pImage) const;
